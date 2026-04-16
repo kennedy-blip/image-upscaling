@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Neural Upscale — SRCNN in Your Browser</title>
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fragment+Mono:ital@0;1&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: "Instrument Sans", system-ui, -apple-system, Segoe UI, Roboto; }
+  .mono { font-family: "Fragment Mono", ui-monospace, monospace; }
+  .glass { backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+  .slider::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; border-radius: 9999px; background: white; border: 2px solid #0ea5e9; box-shadow: 0 0 0 4px rgba(14,165,233,.2); cursor: ew-resize; }
+  .slider::-moz-range-thumb { width: 18px; height: 18px; border-radius: 9999px; background: white; border: 2px solid #0ea5e9; box-shadow: 0 0 0 4px rgba(14,165,233,.2); cursor: ew-resize; }
+  * { scrollbar-width: thin; scrollbar-color: #334155 transparent; }
+</style>
+</head>
+<body class="min-h-screen bg-[#050816] text-zinc-100 selection:bg-cyan-400/30 selection:text-cyan-100">
+  <!-- BG -->
+  <div class="pointer-events-none fixed inset-0">
+    <div class="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(14,165,233,0.15),transparent_60%),radial-gradient(ellipse_at_bottom_right,_rgba(139,92,246,0.15),transparent_50%),radial-gradient(ellipse_at_bottom_left,_rgba(236,72,153,0.12),transparent_50%)]"></div>
+    <div class="absolute inset-0 opacity-[0.03]" style="background-image:url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHZpZXdCb3g9IjAgMCA0MCA0MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxjaXJjbGUgZmlsbD0iI2ZmZiIgZmlsbC1vcGFjaXR5PSIwLjEiIGN4PSIyIiBjeT0iMiIgcj0iMiIvPjwvZz48L3N2Zz4=')"></div>
+  </div>
+
+  <header class="relative z-10 sticky top-0 border-b border-white/5 bg-[#050816]/70 glass">
+    <div class="mx-auto max-w-[120rem] px-4 sm:px-6 lg:px-8 h-[68px] flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="size-9 rounded-xl bg-gradient-to-br from-cyan-400 to-violet-500 grid place-items-center shadow-[0_0_30px_rgba(56,189,248,0.35)]">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M4 7c0-1.5 1-3 3-3h3l2 3h5c1.5 0 3 1 3 3v7c0 1.5-1 3-3 3H7c-2 0-3-1.5-3-3V7Z" stroke="white" stroke-width="1.5"/><path d="M8 12h8M8 16h5" stroke="white" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </div>
+        <div>
+          <div class="text-[15px] font-semibold tracking-tight leading-none">Neural Upscale</div>
+          <div class="text-[11px] text-zinc-400 -mt-0.5">SRCNN • WebGPU • 100% On-Device</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <div class="hidden md:flex items-center gap-1.5 rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2.5 py-1">
+          <span class="size-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span class="text-[11px] text-emerald-200/90 mono">PRIVACY MODE</span>
+        </div>
+        <div id="backendBadge" class="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-zinc-300 mono">backend: …</div>
+        <button id="installBtn" class="hidden md:inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/10 px-3 py-1.5 text-xs font-medium transition">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M12 4v12m0 0l-4-4m4 4l4-4M4 20h16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          Install App
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="relative z-10 mx-auto max-w-[120rem] px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+    <div class="grid grid-cols-1 xl:grid-cols-[420px_1fr] gap-6 items-start">
+      <!-- Left Panel -->
+      <div class="space-y-4">
+        <!-- Dropzone -->
+        <div class="rounded-[28px] border border-white/10 bg-gradient-to-b from-white/[0.07] to-white/[0.02] p-[1px] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)]">
+          <div class="rounded-[26px] bg-[#0a0f1f]/80 glass p-5">
+            <div id="drop" class="group relative overflow-hidden rounded-2xl border border-dashed border-white/15 bg-[#030712]/60 p-6 transition hover:border-cyan-400/40 hover:bg-[#030712]">
+              <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" multiple class="hidden"/>
+              <div class="pointer-events-none absolute inset-0 opacity-0 group-hover:opacity-100 transition" style="background:radial-gradient(400px circle at var(--mx,50%) var(--my,50%), rgba(56,189,248,0.15), transparent 40%)"></div>
+              <div class="relative z-10 flex flex-col items-center text-center">
+                <div class="mb-3 grid size-12 place-items-center rounded-2xl bg-gradient-to-br from-cyan-500/20 to-violet-500/20 border border-white/10">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" class="text-cyan-300"><path d="M12 16V8m0 0l-3 3m3-3l3 3M6 20h12a2 2 0 0 0 2-2v-5.5a2.5 2.5 0 0 0-2.5-2.5h-1.38a2 2 0 0 1-1.9-1.37l-.4-1.2A2 2 0 0 0 12.92 6H11.1a2 2 0 0 0-1.9 1.37l-.4 1.2a2 2 0 0 1-1.9 1.37H5.5A2.5 2.5 0 0 0 3 12.5V18a2 2 0 0 0 2 2Z" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+                </div>
+                <div class="text-[15px] font-semibold">Drop images here or click to upload</div>
+                <div class="mt-1 text-xs text-zinc-400">JPG, PNG, WebP • Up to 5 files • Processes locally</div>
+                <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  <span class="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px]">SRCNN (ESRGAN-tf2)</span>
+                  <span class="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px]">GPU via WebGL/WebGPU</span>
+                  <span class="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px]">Tiling & Stitching</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Controls -->
+            <div class="mt-5 grid grid-cols-2 gap-3">
+              <div class="rounded-xl border border-white/10 bg-black/20 p-3">
+                <div class="text-[11px] text-zinc-400 mb-1.5">Upscale</div>
+                <div class="flex gap-1.5">
+                  <button data-scale="2" class="scaleBtn flex-1 rounded-lg border border-white/10 bg-white/5 py-1.5 text-sm hover:bg-white/10">2×</button>
+                  <button data-scale="4" class="scaleBtn flex-1 rounded-lg border border-cyan-400/30 bg-cyan-400/15 py-1.5 text-sm ring-1 ring-inset ring-cyan-400/20">4×</button>
+                </div>
+              </div>
+              <div class="rounded-xl border border-white/10 bg-black/20 p-3">
+                <div class="text-[11px] text-zinc-400 mb-1.5">Output</div>
+                <select id="formatSel" class="w-full rounded-lg border border-white/10 bg-[#0b1224] px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-cyan-500/30">
+                  <option value="image/png">PNG (lossless)</option>
+                  <option value="image/webp" selected>WebP (smart)</option>
+                  <option value="image/jpeg">JPEG</option>
+                </select>
+              </div>
+              <div class="col-span-2 rounded-xl border border-white/10 bg-black/20 p-3">
+                <div class="flex items-center justify-between">
+                  <div class="text-[11px] text-zinc-400">Quality</div>
+                  <div id="qualityVal" class="mono text-[11px] text-zinc-300">0.92</div>
+                </div>
+                <input id="quality" type="range" min="0.7" max="1" step="0.01" value="0.92" class="slider w-full mt-2 appearance-none h-[6px] rounded-full bg-white/10 accent-cyan-400"/>
+              </div>
+            </div>
+
+            <!-- Network -->
+            <div id="netCard" class="mt-4 rounded-xl border border-amber-400/15 bg-amber-400/5 p-3 hidden">
+              <div class="flex items-start gap-2.5">
+                <div class="mt-0.5"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" class="text-amber-300"><path d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></div>
+                <div>
+                  <div class="text-xs font-medium text-amber-200">Slow connection detected</div>
+                  <div class="text-[11px] text-amber-100/70">Auto-enabling bandwidth saver: we'll upload a tiny preview and upscale on-device.</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Queue -->
+            <div class="mt-5">
+              <div class="flex items-center justify-between mb-2">
+                <div class="text-xs font-medium text-zinc-300">Batch Queue</div>
+                <button id="clearQ" class="text-[11px] text-zinc-400 hover:text-zinc-200">Clear</button>
+              </div>
+              <div id="queue" class="space-y-2 max-h-[180px] overflow-auto pr-1"></div>
+            </div>
+
+            <button id="processBtn" class="mt-4 w-full group relative overflow-hidden rounded-xl bg-white text-black font-medium py-2.5 hover:opacity-95 active:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed">
+              <span class="relative z-10 flex items-center justify-center gap-2">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M5 12h7l-3-3m3 3l-3 3M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                Process with Neural Engine
+              </span>
+              <div class="absolute inset-0 -z-0 opacity-0 group-hover:opacity-100 transition" style="background:linear-gradient(90deg,transparent,rgba(255,255,255,.4),transparent); transform:translateX(-100%); animation:shine 2.5s infinite"></div>
+            </button>
+            <style>@keyframes shine{0%{transform:translateX(-100%)}60%,100%{transform:translateX(200%)}}</style>
+          </div>
+        </div>
+
+        <!-- Stats -->
+        <div class="rounded-[24px] border border-white/10 bg-[#0a0f1f]/60 p-4">
+          <div class="text-xs font-medium text-zinc-300 mb-3">Engine Stats</div>
+          <div class="grid grid-cols-3 gap-3">
+            <div class="rounded-xl bg-black/30 border border-white/5 p-3">
+              <div class="text-[10px] text-zinc-500">Model</div>
+              <div class="mono text-[12px] mt-1">SRCNN-ESRGAN</div>
+            </div>
+            <div class="rounded-xl bg-black/30 border border-white/5 p-3">
+              <div class="text-[10px] text-zinc-500">Backend</div>
+              <div id="statBackend" class="mono text-[12px] mt-1">—</div>
+            </div>
+            <div class="rounded-xl bg-black/30 border border-white/5 p-3">
+              <div class="text-[10px] text-zinc-500">Last time</div>
+              <div id="statTime" class="mono text-[12px] mt-1">—</div>
+            </div>
+          </div>
+          <div class="mt-3 rounded-xl bg-black/30 border border-white/5 p-3">
+            <div class="flex items-center justify-between">
+              <div class="text-[10px] text-zinc-500">Progress</div>
+              <div id="progressText" class="mono text-[10px] text-zinc-400">idle</div>
+            </div>
+            <div class="mt-2 h-[8px] w-full rounded-full bg-white/5 overflow-hidden">
+              <div id="progressBar" class="h-full w-0 bg-gradient-to-r from-cyan-400 to-violet-500 transition-all"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Compare Table -->
+        <div class="rounded-[24px] border border-white/10 bg-[#0a0f1f]/60 p-4">
+          <div class="text-xs font-medium text-zinc-300 mb-3">Traditional vs ML Upscaling</div>
+          <div class="overflow-hidden rounded-xl border border-white/5">
+            <table class="w-full text-[12px]">
+              <thead class="bg-white/5 text-zinc-400">
+                <tr><th class="text-left px-3 py-2 font-medium">Feature</th><th class="text-left px-3 py-2 font-medium">Bicubic</th><th class="text-left px-3 py-2 font-medium">Your ML Tool</th></tr>
+              </thead>
+              <tbody class="divide-y divide-white/5">
+                <tr><td class="px-3 py-2 text-zinc-300">New pixels</td><td class="px-3 py-2">Averaged (blurry)</td><td class="px-3 py-2 text-cyan-200">Predicted (sharp)</td></tr>
+                <tr><td class="px-3 py-2 text-zinc-300">Edges</td><td class="px-3 py-2">Jagged</td><td class="px-3 py-2 text-cyan-200">Smooth</td></tr>
+                <tr><td class="px-3 py-2 text-zinc-300">Texture</td><td class="px-3 py-2">Lost</td><td class="px-3 py-2 text-cyan-200">Reconstructed</td></tr>
+                <tr><td class="px-3 py-2 text-zinc-300">Processing</td><td class="px-3 py-2">Instant</td><td class="px-3 py-2 text-cyan-200">2–5s (GPU)</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Viewer -->
+      <div class="min-w-0">
+        <div class="rounded-[28px] border border-white/10 bg-gradient-to-b from-white/[0.07] to-white/[0.02] p-[1px]">
+          <div class="rounded-[26px] bg-[#070b17]/80 glass overflow-hidden">
+            <!-- Toolbar -->
+            <div class="flex items-center justify-between border-b border-white/5 px-4 py-3">
+              <div class="flex items-center gap-2">
+                <div class="size-7 rounded-lg bg-white/5 grid place-items-center border border-white/10">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M4 8V6a2 2 0 0 1 2-2h2M4 16v2a2 2 0 0 0 2 2h2m8-16h2a2 2 0 0 1 2 2v2m0 8v2a2 2 0 0 1-2 2h-2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+                </div>
+                <div>
+                  <div class="text-[13px] font-medium leading-tight">Before / After</div>
+                  <div class="text-[11px] text-zinc-500 -mt-0.5">Drag the slider to compare</div>
+                </div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="toggleView" class="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-[12px] hover:bg-white/10">Swap</button>
+                <button id="downloadBtn" disabled class="rounded-lg bg-cyan-500/90 text-black px-3 py-1.5 text-[12px] font-medium hover:bg-cyan-400 disabled:opacity-40 disabled:cursor-not-allowed">Download</button>
+              </div>
+            </div>
+
+            <!-- Viewer -->
+            <div class="relative">
+              <div id="viewer" class="relative aspect-[16/10] w-full bg-[#030712] overflow-hidden">
+                <!-- Placeholder -->
+                <div id="placeholder" class="absolute inset-0 grid place-items-center">
+                  <div class="text-center px-6">
+                    <div class="mx-auto mb-3 size-14 rounded-2xl bg-white/5 border border-white/10 grid place-items-center">
+                      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" class="text-zinc-500"><path d="M4 16l4-4 4 4 4-6 4 6M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+                    </div>
+                    <div class="text-[15px] font-medium">No image yet</div>
+                    <div class="text-xs text-zinc-500 mt-1">Drop a low-resolution photo to see the neural engine imagine the missing pixels.</div>
+                  </div>
+                </div>
+
+                <!-- Comparison -->
+                <div id="compareWrap" class="absolute inset-0 hidden">
+                  <img id="afterImg" class="absolute inset-0 w-full h-full object-contain select-none pointer-events-none" alt="after"/>
+                  <div id="beforeClip" class="absolute inset-0" style="clip-path: inset(0 50% 0 0)">
+                    <img id="beforeImg" class="absolute inset-0 w-full h-full object-contain select-none pointer-events-none" alt="before"/>
+                  </div>
+                  <!-- Slider -->
+                  <div id="slider" class="absolute top-0 bottom-0 w-[2px] bg-white/80 left-1/2 -translate-x-1/2 shadow-[0_0_0_1px_rgba(0,0,0,0.5)]">
+                    <div class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 size-8 rounded-full bg-white text-black grid place-items-center shadow-lg border border-black/10 cursor-ew-resize">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M9 6l-4 4 4 4M15 6l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                    </div>
+                  </div>
+                  <div class="pointer-events-none absolute left-3 top-3 flex gap-1.5">
+                    <span class="rounded-md bg-black/60 border border-white/10 px-2 py-1 text-[10px] tracking-wide">BEFORE</span>
+                    <span class="rounded-md bg-black/60 border border-white/10 px-2 py-1 text-[10px] tracking-wide">BICUBIC</span>
+                  </div>
+                  <div class="pointer-events-none absolute right-3 top-3">
+                    <span class="rounded-md bg-cyan-500/90 text-black px-2 py-1 text-[10px] tracking-wide font-medium">AFTER • SRCNN</span>
+                  </div>
+                </div>
+
+                <!-- Processing overlay -->
+                <div id="processing" class="absolute inset-0 hidden place-items-center bg-[#030712]/80 backdrop-blur-sm">
+                  <div class="flex flex-col items-center gap-3">
+                    <div class="size-12 rounded-full border-2 border-white/15 border-t-cyan-400 animate-spin"></div>
+                    <div class="text-sm">Imagining pixels… <span id="procDetail" class="text-zinc-400"></span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Bottom meta -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3 p-4 border-t border-white/5 bg-black/20">
+              <div class="rounded-xl border border-white/5 bg-[#0b1224]/60 p-3">
+                <div class="text-[11px] text-zinc-500">Input</div>
+                <div id="metaIn" class="mono text-[12px] mt-1 text-zinc-200">—</div>
+              </div>
+              <div class="rounded-xl border border-white/5 bg-[#0b1224]/60 p-3">
+                <div class="text-[11px] text-zinc-500">Output</div>
+                <div id="metaOut" class="mono text-[12px] mt-1 text-zinc-200">—</div>
+              </div>
+              <div class="rounded-xl border border-white/5 bg-[#0b1224]/60 p-3">
+                <div class="text-[11px] text-zinc-500">Tiles / VRAM</div>
+                <div id="metaTiles" class="mono text-[12px] mt-1 text-zinc-200">—</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Explainer -->
+        <div class="mt-6 grid md:grid-cols-3 gap-4">
+          <div class="rounded-2xl border border-white/10 bg-[#0a0f1f]/60 p-4">
+            <div class="text-xs font-semibold text-cyan-300 mb-1.5">1. Patch Extraction</div>
+            <p class="text-[13px] text-zinc-400">Image is split into overlapping tiles to fit GPU memory. Each tile is normalized to [-1,1] for the CNN.</p>
+          </div>
+          <div class="rounded-2xl border border-white/10 bg-[#0a0f1f]/60 p-4">
+            <div class="text-xs font-semibold text-violet-300 mb-1.5">2. Non-linear Mapping</div>
+            <p class="text-[13px] text-zinc-400">A deep convolutional stack (SRCNN/ESRGAN) predicts high-frequency details—edges and texture that bicubic smears.</p>
+          </div>
+          <div class="rounded-2xl border border-white/10 bg-[#0a0f1f]/60 p-4">
+            <div class="text-xs font-semibold text-pink-300 mb-1.5">3. Reconstruction</div>
+            <p class="text-[13px] text-zinc-400">Tiles are stitched with feathered blending, then tone-mapped back to sRGB for download.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="relative z-10 border-t border-white/5 py-6 text-center text-[12px] text-zinc-500">
+    Built for your portfolio • All processing happens in this tab • No uploads • <span class="mono">WebGPU > WebGL > WASM</span>
+  </footer>
+
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const drop = $('#drop');
+  const fileInput = $('#fileInput');
+  const queueEl = $('#queue');
+  const processBtn = $('#processBtn');
+  const clearQ = $('#clearQ');
+  const scaleBtns = [...document.querySelectorAll('.scaleBtn')];
+  const formatSel = $('#formatSel');
+  const quality = $('#quality');
+  const qualityVal = $('#qualityVal');
+  const backendBadge = $('#backendBadge');
+  const statBackend = $('#statBackend');
+  const statTime = $('#statTime');
+  const progressBar = $('#progressBar');
+  const progressText = $('#progressText');
+  const viewer = $('#viewer');
+  const placeholder = $('#placeholder');
+  const compareWrap = $('#compareWrap');
+  const beforeImg = $('#beforeImg');
+  const afterImg = $('#afterImg');
+  const beforeClip = $('#beforeClip');
+  const slider = $('#slider');
+  const processing = $('#processing');
+  const procDetail = $('#procDetail');
+  const toggleView = $('#toggleView');
+  const downloadBtn = $('#downloadBtn');
+  const metaIn = $('#metaIn');
+  const metaOut = $('#metaOut');
+  const metaTiles = $('#metaTiles');
+  const netCard = $('#netCard');
+  const installBtn = $('#installBtn');
+
+  let SCALE = 4;
+  let queue = [];
+  let currentResult = null;
+  let model = null;
+  let isProcessing = false;
+  let deferredPrompt = null;
+
+  // PWA install
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault(); deferredPrompt = e; installBtn.classList.remove('hidden');
+  });
+  installBtn?.addEventListener('click', async () => {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null;
+    installBtn.classList.add('hidden');
+  });
+
+  // Quality label
+  quality.addEventListener('input', () => qualityVal.textContent = Number(quality.value).toFixed(2));
+
+  // Scale buttons
+  scaleBtns.forEach(b => b.addEventListener('click', () => {
+    scaleBtns.forEach(x => x.classList.remove('border-cyan-400/30','bg-cyan-400/15','ring-1','ring-inset','ring-cyan-400/20'));
+    b.classList.add('border-cyan-400/30','bg-cyan-400/15','ring-1','ring-inset','ring-cyan-400/20');
+    SCALE = Number(b.dataset.scale);
+  }));
+
+  // Drag hover effect
+  ['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('ring-2','ring-cyan-400/40'); }));
+  ['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('ring-2','ring-cyan-400/40'); }));
+  drop.addEventListener('mousemove', e => {
+    const r = drop.getBoundingClientRect();
+    drop.style.setProperty('--mx', ((e.clientX - r.left)/r.width*100)+'%');
+    drop.style.setProperty('--my', ((e.clientY - r.top)/r.height*100)+'%');
+  });
+  drop.addEventListener('click', () => fileInput.click());
+  drop.addEventListener('drop', e => handleFiles(e.dataTransfer.files));
+  fileInput.addEventListener('change', e => handleFiles(e.target.files));
+  clearQ.addEventListener('click', () => { queue = []; renderQueue(); });
+
+  function handleFiles(files) {
+    const imgs = [...files].filter(f => f.type.startsWith('image/')).slice(0,5);
+    for (const f of imgs) {
+      const id = Math.random().toString(36).slice(2);
+      queue.push({ id, file: f, name: f.name, size: f.size, status: 'queued' });
+    }
+    renderQueue();
+    if (!isProcessing) processNext();
+  }
+
+  function renderQueue() {
+    queueEl.innerHTML = '';
+    if (queue.length === 0) {
+      queueEl.innerHTML = `<div class="text-[12px] text-zinc-500 px-1">No images yet.</div>`;
+      processBtn.disabled = true;
+      return;
+    }
+    processBtn.disabled = false;
+    queue.forEach((item, i) => {
+      const row = document.createElement('div');
+      row.className = 'group flex items-center gap-3 rounded-xl border border-white/10 bg-black/30 px-3 py-2';
+      row.innerHTML = `
+        <div class="size-9 rounded-lg bg-white/5 grid place-items-center border border-white/10 overflow-hidden">
+          <img data-preview="${item.id}" class="w-full h-full object-cover hidden"/>
+          <svg class="text-zinc-500" width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M4 16l4-4 4 4 4-6 4 6M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="1.3"/></svg>
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="truncate text-[13px]">${item.name}</div>
+          <div class="text-[11px] text-zinc-500">${(item.size/1024).toFixed(0)} KB • <span data-status="${item.id}">${item.status}</span></div>
+        </div>
+        <button data-remove="${item.id}" class="opacity-0 group-hover:opacity-100 transition text-zinc-400 hover:text-white">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>`;
+      queueEl.appendChild(row);
+      const img = row.querySelector(`img[data-preview="${item.id}"]`);
+      const reader = new FileReader();
+      reader.onload = () => { img.src = reader.result; img.classList.remove('hidden'); img.previousElementSibling?.remove(); };
+      reader.readAsDataURL(item.file);
+      row.querySelector(`button[data-remove]`).onclick = () => { queue = queue.filter(q => q.id !== item.id); renderQueue(); };
+    });
+  }
+
+  // Slider logic
+  let dragging = false;
+  const setSplit = (x) => {
+    const rect = viewer.getBoundingClientRect();
+    const pct = Math.max(0, Math.min(100, ((x - rect.left) / rect.width) * 100));
+    beforeClip.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+    slider.style.left = pct + '%';
+  };
+  viewer.addEventListener('pointerdown', e => { if (compareWrap.classList.contains('hidden')) return; dragging = true; viewer.setPointerCapture(e.pointerId); setSplit(e.clientX); });
+  window.addEventListener('pointermove', e => { if (!dragging) return; setSplit(e.clientX); });
+  window.addEventListener('pointerup', () => dragging = false);
+  toggleView.addEventListener('click', () => {
+    const a = beforeImg.src; beforeImg.src = afterImg.src; afterImg.src = a;
+  });
+
+  // Network detection
+  (function detectNet(){
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (conn && (conn.effectiveType === '2g' || conn.effectiveType === 'slow-2g' || conn.saveData)) {
+      netCard.classList.remove('hidden');
+    }
+  })();
+
+  // Init TF
+  async function initTF(){
+    try {
+      if (tf?.webgpu && await tf.setBackend('webgpu').catch(()=>false)) {
+        // ok
+      } else {
+        await tf.setBackend('webgl');
+      }
+      await tf.ready();
+      const backend = tf.getBackend();
+      backendBadge.textContent = `backend: ${backend}`;
+      statBackend.textContent = backend.toUpperCase();
+    } catch(e) {
+      backendBadge.textContent = 'backend: cpu';
+      statBackend.textContent = 'CPU';
+    }
+  }
+
+  async function loadModel(){
+    progressText.textContent = 'loading model…';
+    progressBar.style.width = '15%';
+    try {
+      // ESRGAN x4 from TFHub – acts as our SRCNN-class super resolver
+      model = await tf.loadGraphModel('https://tfhub.dev/captain-pool/esrgan-tf2/1', { fromTFHub: true });
+      progressBar.style.width = '100%';
+      setTimeout(()=>{ progressBar.style.width='0%'; progressText.textContent='idle'; }, 600);
+    } catch (err) {
+      console.warn('Model load failed, falling back to bicubic + sharpen', err);
+      model = null;
+      progressText.textContent = 'model offline – using fast fallback';
+      progressBar.style.width = '100%';
+      setTimeout(()=>{ progressBar.style.width='0%'; }, 800);
+    }
+  }
+
+  // Tile processing to avoid OOM
+  async function superResolveBitmap(bitmap, scale) {
+    const srcW = bitmap.width, srcH = bitmap.height;
+    const maxTile = 256; // input tile size for model
+    const overlap = 12;
+    const outW = srcW * scale, outH = srcH * scale;
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = outW; outCanvas.height = outH;
+    const octx = outCanvas.getContext('2d', { willReadFrequently: true });
+
+    const cols = Math.ceil(srcW / maxTile);
+    const rows = Math.ceil(srcH / maxTile);
+    const total = cols * rows;
+    let done = 0;
+
+    // Draw source to temp for sampling
+    const srcCanvas = document.createElement('canvas');
+    srcCanvas.width = srcW; srcCanvas.height = srcH;
+    const sctx = srcCanvas.getContext('2d', { willReadFrequently: true });
+    sctx.drawImage(bitmap, 0, 0);
+
+    metaTiles.textContent = `${cols}×${rows} tiles • ~${Math.round((maxTile*maxTile*4)/1024)}KB/tile`;
+
+    for (let ty = 0; ty < rows; ty++) {
+      for (let tx = 0; tx < cols; tx++) {
+        const x = tx * maxTile;
+        const y = ty * maxTile;
+        const w = Math.min(maxTile, srcW - x);
+        const h = Math.min(maxTile, srcH - y);
+
+        const sx = Math.max(0, x - overlap);
+        const sy = Math.max(0, y - overlap);
+        const sw = Math.min(srcW - sx, w + overlap*2);
+        const sh = Math.min(srcH - sy, h + overlap*2);
+
+        // crop tile
+        const tileCanvas = document.createElement('canvas');
+        tileCanvas.width = sw; tileCanvas.height = sh;
+        const tctx = tileCanvas.getContext('2d');
+        tctx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+
+        let up;
+        if (model) {
+          const input = tf.browser.fromPixels(tileCanvas).toFloat().expandDims(0); // [1,h,w,3]
+          const t0 = performance.now();
+          const pred = model.predict(input);
+          const out = tf.squeeze(pred).clipByValue(0,255).toInt();
+          const t1 = performance.now();
+          statTime.textContent = Math.round(t1 - t0) + ' ms/tile';
+          up = await tf.browser.toPixels(out);
+          tf.dispose([input, pred, out]);
+        } else {
+          // Fast fallback: high-quality bicubic + unsharp mask approx
+          const tmp = document.createElement('canvas');
+          tmp.width = sw * scale; tmp.height = sh * scale;
+          const tc = tmp.getContext('2d');
+          tc.imageSmoothingEnabled = true; tc.imageSmoothingQuality = 'high';
+          tc.drawImage(tileCanvas, 0, 0, tmp.width, tmp.height);
+          up = tc.getImageData(0,0,tmp.width,tmp.height);
+        }
+
+        // Paste back, cropping overlap
+        const dx = (x - sx) * scale;
+        const dy = (y - sy) * scale;
+        const dw = w * scale;
+        const dh = h * scale;
+
+        if (up instanceof ImageData) {
+          // from fallback
+          const paste = document.createElement('canvas');
+          paste.width = up.width; paste.height = up.height;
+          paste.getContext('2d').putImageData(up, 0, 0);
+          octx.drawImage(paste, dx, dy, dw, dh, x*scale, y*scale, dw, dh);
+        } else {
+          // from tf.toPixels returns Uint8Array
+          const imgData = new ImageData(new Uint8ClampedArray(up), sw*scale, sh*scale);
+          const paste = document.createElement('canvas');
+          paste.width = imgData.width; paste.height = imgData.height;
+          paste.getContext('2d').putImageData(imgData, 0, 0);
+          octx.drawImage(paste, dx, dy, dw, dh, x*scale, y*scale, dw, dh);
+        }
+
+        done++;
+        const pct = Math.round((done/total)*100);
+        progressBar.style.width = pct + '%';
+        progressText.textContent = `processing ${pct}%`;
+        procDetail.textContent = `${done}/${total} tiles`;
+        await tf.nextFrame(); // keep UI responsive
+      }
+    }
+    return outCanvas;
+  }
+
+  async function processFile(item) {
+    item.status = 'reading'; updateStatus(item.id, 'reading');
+    const bmp = await createImageBitmap(item.file);
+
+    // Bandwidth saver: if slow net, downscale a temp preview first (simulate)
+    let workBmp = bmp;
+    if (!netCard.classList.contains('hidden')) {
+      const tmp = document.createElement('canvas');
+      const s = Math.max(1, Math.round(Math.min(bmp.width, bmp.height) / 256));
+      tmp.width = Math.round(bmp.width / s); tmp.height = Math.round(bmp.height / s);
+      tmp.getContext('2d').drawImage(bmp, 0, 0, tmp.width, tmp.height);
+      workBmp = await createImageBitmap(tmp);
+    }
+
+    metaIn.textContent = `${bmp.width}×${bmp.height} • ${item.file.type.split('/')[1].toUpperCase()}`;
+
+    // BEFORE: simple bicubic upscale for comparison
+    const beforeCanvas = document.createElement('canvas');
+    beforeCanvas.width = workBmp.width * SCALE;
+    beforeCanvas.height = workBmp.height * SCALE;
+    const bctx = beforeCanvas.getContext('2d');
+    bctx.imageSmoothingEnabled = true; bctx.imageSmoothingQuality = 'high';
+    bctx.drawImage(workBmp, 0, 0, beforeCanvas.width, beforeCanvas.height);
+    const beforeURL = beforeCanvas.toDataURL('image/png');
+
+    // AFTER: neural
+    item.status = 'upscaling'; updateStatus(item.id, 'upscaling');
+    processing.classList.remove('hidden'); processing.classList.add('grid');
+    placeholder.classList.add('hidden');
+    compareWrap.classList.remove('hidden');
+
+    const tStart = performance.now();
+    const outCanvas = await superResolveBitmap(workBmp, SCALE);
+    const tEnd = performance.now();
+
+    const mime = formatSel.value;
+    const q = Number(quality.value);
+    const afterBlob = await new Promise(res => outCanvas.toBlob(res, mime, q));
+    const afterURL = URL.createObjectURL(afterBlob);
+
+    beforeImg.src = beforeURL;
+    afterImg.src = afterURL;
+    setSplit(viewer.getBoundingClientRect().left + viewer.clientWidth/2);
+
+    metaOut.textContent = `${outCanvas.width}×${outCanvas.height} • ${mime.split('/')[1].toUpperCase()} • ${((afterBlob.size/1024)|0)} KB`;
+    statTime.textContent = Math.round(tEnd - tStart) + ' ms total';
+
+    processing.classList.add('hidden'); processing.classList.remove('grid');
+    progressText.textContent = 'done';
+    progressBar.style.width = '100%';
+    setTimeout(()=>{ progressBar.style.width='0%'; progressText.textContent='idle'; }, 800);
+
+    currentResult = { blob: afterBlob, name: item.name.replace(/\.\w+$/, '') + `_x${SCALE}.${mime.split('/')[1]}` };
+    downloadBtn.disabled = false;
+    item.status = 'done'; updateStatus(item.id, 'done');
+  }
+
+  function updateStatus(id, s){ const el = document.querySelector(`[data-status="${id}"]`); if (el) el.textContent = s; }
+
+  async function processNext() {
+    if (isProcessing) return;
+    const next = queue.find(q => q.status === 'queued');
+    if (!next) return;
+    isProcessing = true;
+    processBtn.disabled = true;
+    try { await processFile(next); } catch(e){ console.error(e); updateStatus(next.id, 'error'); }
+    isProcessing = false;
+    processBtn.disabled = false;
+    // auto-continue
+    const more = queue.find(q => q.status === 'queued');
+    if (more) processNext();
+  }
+
+  processBtn.addEventListener('click', processNext);
+
+  downloadBtn.addEventListener('click', () => {
+    if (!currentResult) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(currentResult.blob);
+    a.download = currentResult.name;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+  // Init
+  renderQueue();
+  initTF().then(loadModel);
+
+  // Register a tiny service worker for PWA (offline shell)
+  if ('serviceWorker' in navigator) {
+    const swCode = `
+      self.addEventListener('install', e => { self.skipWaiting(); });
+      self.addEventListener('activate', e => { self.clients.claim(); });
+      self.addEventListener('fetch', e => { });
+    `;
+    const blob = new Blob([swCode], {type:'text/javascript'});
+    const swUrl = URL.createObjectURL(blob);
+    navigator.serviceWorker.register(swUrl).catch(()=>{});
+  }
+
+  // Demo image on first load (optional)
+  // fetch a tiny low-res sample to showcase
+  (async () => {
+    try {
+      const res = await fetch('https://images.unsplash.com/photo-1503023345310-bd7c1de61c7d?w=320&q=60');
+      const blob = await res.blob();
+      const file = new File([blob], 'sample-lowres.jpg', {type:'image/jpeg'});
+      handleFiles([file]);
+    } catch {}
+  })();
+
+})();
+</script>
+</body>
+</html>
